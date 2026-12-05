@@ -19,16 +19,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ca4localpro.data.model.UserRole
 import com.example.ca4localpro.ui.components.LocalProButton
-import com.example.ca4localpro.viewmodel.ProfileViewModel
+import com.example.ca4localpro.viewmodel.PaymentViewModel
 import com.example.ca4localpro.viewmodel.ProfileUiState
+import com.example.ca4localpro.viewmodel.ProfileViewModel
 
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
+    paymentViewModel: PaymentViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val customerPayments by paymentViewModel.customerPayments.collectAsState()
 
     var activeDialog by remember { mutableStateOf<String?>(null) }
     var isEditing by remember { mutableStateOf(false) }
@@ -41,6 +44,12 @@ fun ProfileScreen(
     var editPhone by remember(user) { mutableStateOf(user?.phone ?: "") }
     var editAddress by remember(user) { mutableStateOf(user?.primaryAddress ?: "") }
 
+    LaunchedEffect(user?.id) {
+        user?.id?.let {
+            paymentViewModel.loadCustomerPayments(it)
+        }
+    }
+
     if (activeDialog != null) {
         AlertDialog(
             onDismissRequest = { activeDialog = null },
@@ -49,7 +58,7 @@ fun ProfileScreen(
                     text = when (activeDialog) {
                         "addresses" -> "Saved Addresses"
                         "history" -> "Booking History"
-                        "payments" -> "Payment Methods"
+                        "payments" -> "Payment Transactions & History 💳"
                         else -> "Help & Support"
                     },
                     fontWeight = FontWeight.Bold
@@ -65,15 +74,45 @@ fun ProfileScreen(
                             Text(text = "• Office: Sector 14, Metro Area", style = MaterialTheme.typography.bodyMedium)
                         }
                         "history" -> {
-                            Text(text = "• Raj AC Services - Scheduled Today, 4:00 PM (Active)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                            Text(text = "• QuickCool AC Services - Scheduled Today, 4:00 PM (Active)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(text = "• SparkFix Electrical - Completed 2 days ago (₹299)", style = MaterialTheme.typography.bodyMedium)
+                            Text(text = "• SparkFix Electrical - Completed (₹299)", style = MaterialTheme.typography.bodyMedium)
                         }
                         "payments" -> {
-                            Text(text = "• UPI: rahul@okicici (Default)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(text = "• Credit Card: **** **** **** 4021", style = MaterialTheme.typography.bodyMedium)
-                            Text(text = "• Cash on Delivery: Enabled", style = MaterialTheme.typography.bodyMedium)
+                            Text(text = "Verified Razorpay Payment Records:", fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (customerPayments.isEmpty()) {
+                                Text("No payment transactions recorded yet.", style = MaterialTheme.typography.bodyMedium)
+                            } else {
+                                customerPayments.forEach { p ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(p.id, fontWeight = FontWeight.Bold)
+                                                Text("₹${p.amountRupees.toInt()}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                            }
+                                            Text("Order: ${p.razorpayOrderId}", style = MaterialTheme.typography.bodySmall)
+                                            Text("Status: ${p.status.displayName}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                            Text("Method: ${p.paymentMethod ?: "Razorpay Test"}", style = MaterialTheme.typography.bodySmall)
+                                            
+                                            if (p.status == com.example.ca4localpro.data.repository.PaymentStatus.SUCCESS) {
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        paymentViewModel.requestRefund(p.id, "Customer requested refund", user?.id ?: "")
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text("Request Refund")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         else -> {
                             Text(text = "📞 Customer Helpline: +91 1800-LOCALPRO", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
@@ -227,10 +266,6 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Removed Role Switcher for real backend integration
-
-            Spacer(modifier = Modifier.height(24.dp))
-
             // Option Items
             ProfileOptionItem(
                 icon = Icons.Default.LocationOn,
@@ -248,8 +283,8 @@ fun ProfileScreen(
 
             ProfileOptionItem(
                 icon = Icons.Default.Payment,
-                title = "Payment Methods",
-                subtitle = "UPI, Cards, Cash on Service",
+                title = "Payment Transactions & History",
+                subtitle = "Razorpay receipts, UPI, Cards, Refunds",
                 onClick = { activeDialog = "payments" }
             )
 

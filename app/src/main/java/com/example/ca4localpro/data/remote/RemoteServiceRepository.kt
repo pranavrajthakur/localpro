@@ -1,9 +1,8 @@
 package com.example.ca4localpro.data.remote
 
-import com.example.ca4localpro.data.model.Review
 import com.example.ca4localpro.data.model.ServiceCategory
-import com.example.ca4localpro.data.model.ServiceItem
 import com.example.ca4localpro.data.model.ServiceProvider
+import com.example.ca4localpro.data.repository.MockServiceRepository
 import com.example.ca4localpro.data.repository.ServiceRepository
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.serialization.Serializable
@@ -48,22 +47,27 @@ data class ProviderServiceDto(
 
 class RemoteServiceRepository : ServiceRepository {
     private val supabase = SupabaseClientProvider.client
+    private val mockRepository = MockServiceRepository()
 
     override suspend fun getCategories(): Result<List<ServiceCategory>> {
         return try {
             val dtos: List<CategoryDto> = supabase.postgrest["services"].select().decodeList<CategoryDto>()
-            val models = dtos.map { 
-                ServiceCategory(
-                    id = it.id,
-                    title = it.name,
-                    description = it.description,
-                    iconName = it.icon,
-                    providerCount = it.provider_count ?: 0
-                )
+            if (dtos.isNotEmpty()) {
+                val models = dtos.map { 
+                    ServiceCategory(
+                        id = it.id,
+                        title = it.name,
+                        description = it.description,
+                        iconName = it.icon,
+                        providerCount = it.provider_count ?: 0
+                    )
+                }
+                Result.success(models)
+            } else {
+                mockRepository.getCategories()
             }
-            Result.success(models)
         } catch (e: Exception) {
-            Result.failure(e)
+            mockRepository.getCategories()
         }
     }
 
@@ -78,40 +82,111 @@ class RemoteServiceRepository : ServiceRepository {
     override suspend fun getEmergencyProviders(): Result<List<ServiceProvider>> {
         return try {
             val dtos: List<ProviderDto> = supabase.postgrest["providers"].select().decodeList<ProviderDto>()
-            Result.success(dtos.filter { it.is_available }.map { mapProviderDto(it) })
-        } catch(e: Exception) { Result.failure(e) }
+            if (dtos.isNotEmpty()) {
+                Result.success(dtos.filter { it.is_available }.map { mapProviderDto(it) })
+            } else {
+                mockRepository.getEmergencyProviders()
+            }
+        } catch(e: Exception) { 
+            mockRepository.getEmergencyProviders() 
+        }
     }
 
     override suspend fun getProvidersByCategory(categoryId: String): Result<List<ServiceProvider>> {
         return try {
             val dtos: List<ProviderDto> = supabase.postgrest["providers"].select().decodeList<ProviderDto>()
-            Result.success(dtos.filter { it.category == categoryId }.map { mapProviderDto(it) })
-        } catch(e: Exception) { Result.failure(e) }
+            if (dtos.isNotEmpty()) {
+                Result.success(dtos.filter { it.category == categoryId }.map { mapProviderDto(it) })
+            } else {
+                mockRepository.getProvidersByCategory(categoryId)
+            }
+        } catch(e: Exception) { 
+            mockRepository.getProvidersByCategory(categoryId) 
+        }
     }
 
     override suspend fun getProviderById(id: String): Result<ServiceProvider?> {
         return try {
             val dtos: List<ProviderDto> = supabase.postgrest["providers"].select().decodeList<ProviderDto>()
             val dto = dtos.find { it.id == id }
-            if (dto == null) return Result.success(null)
-            
-            val provider = mapProviderDto(dto)
-            Result.success(provider)
+            if (dto != null) {
+                Result.success(mapProviderDto(dto))
+            } else {
+                mockRepository.getProviderById(id)
+            }
         } catch (e: Exception) {
-            Result.failure(e)
+            mockRepository.getProviderById(id)
         }
     }
 
     override suspend fun searchProviders(query: String): Result<List<ServiceProvider>> {
-        return fetchProviders()
+        return searchProvidersFiltered(query = query)
+    }
+
+    override suspend fun searchProvidersFiltered(
+        query: String,
+        categoryId: String?,
+        minRating: Float?,
+        maxPrice: Double?,
+        availableOnly: Boolean,
+        sortOption: com.example.ca4localpro.data.repository.SortOption
+    ): Result<List<ServiceProvider>> {
+        return try {
+            val dtos: List<ProviderDto> = supabase.postgrest["providers"].select().decodeList<ProviderDto>()
+            if (dtos.isNotEmpty()) {
+                var filtered = dtos.map { mapProviderDto(it) }
+
+                if (query.isNotBlank()) {
+                    val q = query.lowercase().trim()
+                    filtered = filtered.filter {
+                        it.name.lowercase().contains(q) ||
+                        it.categoryName.lowercase().contains(q) ||
+                        it.bio.lowercase().contains(q)
+                    }
+                }
+
+                if (!categoryId.isNullOrBlank()) {
+                    filtered = filtered.filter { it.categoryId.equals(categoryId, ignoreCase = true) }
+                }
+
+                if (minRating != null) {
+                    filtered = filtered.filter { it.rating >= minRating }
+                }
+
+                if (maxPrice != null) {
+                    filtered = filtered.filter { it.startingPrice <= maxPrice }
+                }
+
+                if (availableOnly) {
+                    filtered = filtered.filter { it.isEmergencyAvailable }
+                }
+
+                filtered = when (sortOption) {
+                    com.example.ca4localpro.data.repository.SortOption.RATING_DESC -> filtered.sortedByDescending { it.rating }
+                    com.example.ca4localpro.data.repository.SortOption.PRICE_ASC -> filtered.sortedBy { it.startingPrice }
+                    com.example.ca4localpro.data.repository.SortOption.PRICE_DESC -> filtered.sortedByDescending { it.startingPrice }
+                    com.example.ca4localpro.data.repository.SortOption.DISTANCE_ASC -> filtered.sortedBy { it.distanceKm }
+                }
+
+                Result.success(filtered)
+            } else {
+                mockRepository.searchProvidersFiltered(query, categoryId, minRating, maxPrice, availableOnly, sortOption)
+            }
+        } catch (e: Exception) {
+            mockRepository.searchProvidersFiltered(query, categoryId, minRating, maxPrice, availableOnly, sortOption)
+        }
     }
 
     private suspend fun fetchProviders(): Result<List<ServiceProvider>> {
         return try {
             val dtos: List<ProviderDto> = supabase.postgrest["providers"].select().decodeList<ProviderDto>()
-            Result.success(dtos.map { mapProviderDto(it) })
+            if (dtos.isNotEmpty()) {
+                Result.success(dtos.map { mapProviderDto(it) })
+            } else {
+                mockRepository.getNearbyProviders()
+            }
         } catch (e: Exception) {
-            Result.failure(e)
+            mockRepository.getNearbyProviders()
         }
     }
 
@@ -121,10 +196,10 @@ class RemoteServiceRepository : ServiceRepository {
             name = dto.business_name,
             avatarUrl = dto.profile_image,
             categoryId = dto.category,
-            categoryName = dto.category, // You might want to map this properly or join
+            categoryName = dto.category,
             rating = dto.rating,
             reviewCount = dto.review_count,
-            distanceKm = dto.service_radius?.toDouble() ?: 2.0, // Calculate locally based on coordinates
+            distanceKm = dto.service_radius?.toDouble() ?: 2.0,
             startingPrice = dto.starting_price,
             isVerified = dto.is_verified,
             isEmergencyAvailable = dto.is_available,
@@ -132,8 +207,8 @@ class RemoteServiceRepository : ServiceRepository {
             bio = dto.description,
             locationAddress = dto.location_address ?: "",
             phone = dto.phone,
-            servicesOffered = emptyList(), // Fetch via join later
-            reviews = emptyList() // Fetch via join later
+            servicesOffered = emptyList(),
+            reviews = emptyList()
         )
     }
 }

@@ -15,16 +15,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ca4localpro.viewmodel.ProviderDashboardUiState
-import com.example.ca4localpro.viewmodel.ProviderDashboardViewModel
+import com.example.ca4localpro.data.repository.Booking
+import com.example.ca4localpro.data.repository.BookingStatus
+import com.example.ca4localpro.data.repository.QuoteRequest
+import com.example.ca4localpro.ui.theme.LocalProEmergencyRed
+import com.example.ca4localpro.viewmodel.*
 
 @Composable
 fun ProviderDashboardScreen(
     viewModel: ProviderDashboardViewModel,
+    bookingViewModel: BookingViewModel,
+    emergencyViewModel: EmergencyViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+    quoteViewModel: QuoteViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val providerBookingsState by bookingViewModel.providerBookingsUiState.collectAsState()
+    val availableEmergencyRequests by emergencyViewModel.requestsList.collectAsState()
+    val openQuoteRequests by quoteViewModel.providerOpenRequests.collectAsState()
+
+    var selectedQuoteToRespond by remember { mutableStateOf<QuoteRequest?>(null) }
+    var quotePriceText by remember { mutableStateOf("499") }
+    var quoteTimeText by remember { mutableStateOf("1 hour") }
+    var quoteNoteText by remember { mutableStateOf("Verified local pro. Inspection included.") }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -54,6 +68,78 @@ fun ProviderDashboardScreen(
             is ProviderDashboardUiState.Success -> {
                 val provider = state.provider
 
+                LaunchedEffect(provider.id) {
+                    bookingViewModel.loadProviderBookings(provider.id)
+                    emergencyViewModel.loadAvailableEmergencyRequests()
+                    quoteViewModel.loadOpenQuoteRequests()
+                }
+
+                if (selectedQuoteToRespond != null) {
+                    val qr = selectedQuoteToRespond!!
+                    AlertDialog(
+                        onDismissRequest = { selectedQuoteToRespond = null },
+                        title = { Text("Submit Quotation for #${qr.id}") },
+                        text = {
+                            Column {
+                                Text("Task: ${qr.categoryTitle}", fontWeight = FontWeight.Bold)
+                                Text("Details: ${qr.description}")
+                                Text("Address: ${qr.serviceAddress}")
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = quotePriceText,
+                                    onValueChange = { quotePriceText = it },
+                                    label = { Text("Proposed Price (₹)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = quoteTimeText,
+                                    onValueChange = { quoteTimeText = it },
+                                    label = { Text("Estimated Completion Time") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = quoteNoteText,
+                                    onValueChange = { quoteNoteText = it },
+                                    label = { Text("Provider Note to Customer") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                val price = quotePriceText.toDoubleOrNull() ?: 499.0
+                                quoteViewModel.submitProviderQuotation(
+                                    requestId = qr.id,
+                                    providerId = provider.id,
+                                    providerName = provider.name,
+                                    providerPhone = provider.phone,
+                                    providerRating = provider.rating,
+                                    isVerified = provider.isVerified,
+                                    proposedPrice = price,
+                                    estimatedCompletionTime = quoteTimeText,
+                                    providerNote = quoteNoteText
+                                )
+                                selectedQuoteToRespond = null
+                            }) {
+                                Text("Submit Quote")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { selectedQuoteToRespond = null }) { Text("Cancel") }
+                        }
+                    )
+                }
+
+                val allBookings = if (providerBookingsState is BookingListUiState.Success) {
+                    (providerBookingsState as BookingListUiState.Success).bookings
+                } else emptyList()
+
+                val pendingRequests = allBookings.filter { it.status == BookingStatus.PENDING }
+                val activeJobs = allBookings.filter { it.status == BookingStatus.ACCEPTED || it.status == BookingStatus.ON_THE_WAY || it.status == BookingStatus.IN_PROGRESS }
+                val completedJobs = allBookings.filter { it.status == BookingStatus.COMPLETED }
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -73,7 +159,7 @@ fun ProviderDashboardScreen(
 
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    // User Info Header
+                    // Profile Summary
                     var isEditing by remember { mutableStateOf(false) }
 
                     if (isEditing) {
@@ -102,7 +188,7 @@ fun ProviderDashboardScreen(
                                     description = editDesc,
                                     phone = editPhone,
                                     experienceYears = editExp.toIntOrNull() ?: provider.yearsExperience,
-                                    serviceRadius = provider.distanceKm.toInt(), // keeping old
+                                    serviceRadius = provider.distanceKm.toInt(),
                                     locationAddress = editAddress
                                 )
                                 isEditing = false
@@ -137,18 +223,8 @@ fun ProviderDashboardScreen(
                             Text("Edit Profile")
                         }
                     }
-                    
-                    if (provider.isVerified) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Verified", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Verified Professional", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        }
-                    } else {
-                        Text("Verification Pending", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-                    }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // Availability Toggle
                     Surface(
@@ -176,11 +252,11 @@ fun ProviderDashboardScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                    // Dashboard overview
+                    // Overview Cards
                     Text(
-                        text = "Today's Overview",
+                        text = "Today's Job Summary",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.fillMaxWidth()
@@ -188,91 +264,166 @@ fun ProviderDashboardScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OverviewCard(title = "New Requests", value = "0", modifier = Modifier.weight(1f))
-                        OverviewCard(title = "Active Jobs", value = "0", modifier = Modifier.weight(1f))
-                        OverviewCard(title = "Completed", value = "0", modifier = Modifier.weight(1f))
+                        OverviewCard(title = "Requests", value = "${pendingRequests.size}", modifier = Modifier.weight(1f))
+                        OverviewCard(title = "Active", value = "${activeJobs.size}", modifier = Modifier.weight(1f))
+                        OverviewCard(title = "Completed", value = "${completedJobs.size}", modifier = Modifier.weight(1f))
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))
-                    
-                    // Services section
-                    var showAddServiceDialog by remember { mutableStateOf(false) }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    // Emergency Dispatches section
+                    if (provider.isEmergencyAvailable) {
                         Text(
-                            text = "My Services",
+                            text = "Emergency Dispatches (${availableEmergencyRequests.size})",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = LocalProEmergencyRed,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        TextButton(onClick = { showAddServiceDialog = true }) {
-                            Text("Add New")
-                        }
-                    }
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                    if (showAddServiceDialog) {
-                        var newTitle by remember { mutableStateOf("") }
-                        var newDesc by remember { mutableStateOf("") }
-                        var newPrice by remember { mutableStateOf("") }
-                        var newDuration by remember { mutableStateOf("60 mins") }
-
-                        AlertDialog(
-                            onDismissRequest = { showAddServiceDialog = false },
-                            title = { Text("Add Service") },
-                            text = {
-                                Column {
-                                    OutlinedTextField(value = newTitle, onValueChange = { newTitle = it }, label = { Text("Service Title") }, modifier = Modifier.fillMaxWidth())
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    OutlinedTextField(value = newDesc, onValueChange = { newDesc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    OutlinedTextField(value = newPrice, onValueChange = { newPrice = it }, label = { Text("Price (₹)") }, modifier = Modifier.fillMaxWidth())
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    OutlinedTextField(value = newDuration, onValueChange = { newDuration = it }, label = { Text("Duration (e.g. 60 mins)") }, modifier = Modifier.fillMaxWidth())
-                                }
-                            },
-                            confirmButton = {
-                                Button(onClick = {
-                                    val priceDouble = newPrice.toDoubleOrNull()
-                                    if (newTitle.isNotBlank() && priceDouble != null && priceDouble >= 0) {
-                                        viewModel.addService(newTitle, newDesc, priceDouble, newDuration)
-                                        showAddServiceDialog = false
+                        if (availableEmergencyRequests.isEmpty()) {
+                            Text("No open emergency dispatches right now.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            availableEmergencyRequests.forEach { emg ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text("EMERGENCY DISPATCH #${emg.id}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                        Text("Category: ${emg.categoryTitle}", fontWeight = FontWeight.Bold)
+                                        Text("Customer: ${emg.customerName} (${emg.customerPhone})")
+                                        Text("Address: ${emg.serviceAddress}")
+                                        Text("Details: ${emg.problemDescription}")
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Button(
+                                            onClick = {
+                                                emergencyViewModel.acceptEmergencyRequest(
+                                                    requestId = emg.id,
+                                                    providerId = provider.id,
+                                                    providerName = provider.name,
+                                                    providerPhone = provider.phone
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = LocalProEmergencyRed)
+                                        ) {
+                                            Text("Accept Emergency Dispatch 🚨")
+                                        }
                                     }
-                                }) { Text("Save") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showAddServiceDialog = false }) { Text("Cancel") }
+                                }
                             }
-                        )
+                        }
+
+                        Spacer(modifier = Modifier.height(24.dp))
                     }
 
-                    if (provider.servicesOffered.isEmpty()) {
-                        Text("No services listed. Add a service to get bookings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Open Custom Quotes section
+                    Text(
+                        text = "Custom Quote Requests (${openQuoteRequests.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (openQuoteRequests.isEmpty()) {
+                        Text("No open custom quote requests.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        provider.servicesOffered.forEach { service ->
-                            Surface(
+                        openQuoteRequests.forEach { qr ->
+                            Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(service.title, fontWeight = FontWeight.Bold)
-                                        Text("₹${service.price} • ${service.durationText}", style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    IconButton(onClick = { viewModel.removeService(service.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Remove Service", tint = MaterialTheme.colorScheme.error)
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("CUSTOM QUOTE REQUEST #${qr.id}", fontWeight = FontWeight.Bold)
+                                    Text("Service: ${qr.categoryTitle}", fontWeight = FontWeight.Bold)
+                                    Text("Address: ${qr.serviceAddress}")
+                                    Text("Details: ${qr.description}")
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Button(onClick = { selectedQuoteToRespond = qr }) {
+                                        Text("Submit Quotation")
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    // Incoming Booking Requests
+                    Text(
+                        text = "Incoming Booking Requests (${pendingRequests.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (pendingRequests.isEmpty()) {
+                        Text("No pending job requests.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        pendingRequests.forEach { req ->
+                            ProviderJobCard(
+                                booking = req,
+                                onAccept = { price ->
+                                    bookingViewModel.updateStatus(
+                                        bookingId = req.id,
+                                        newStatus = BookingStatus.ACCEPTED,
+                                        quotedPrice = price,
+                                        providerId = provider.id
+                                    )
+                                },
+                                onReject = { reason ->
+                                    bookingViewModel.updateStatus(
+                                        bookingId = req.id,
+                                        newStatus = BookingStatus.REJECTED,
+                                        reason = reason,
+                                        providerId = provider.id
+                                    )
+                                },
+                                onUpdateStatus = { nextStatus ->
+                                    bookingViewModel.updateStatus(
+                                        bookingId = req.id,
+                                        newStatus = nextStatus,
+                                        providerId = provider.id
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    // Active Jobs Lifecycle
+                    Text(
+                        text = "Active Jobs (${activeJobs.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (activeJobs.isEmpty()) {
+                        Text("No active ongoing jobs.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        activeJobs.forEach { job ->
+                            ProviderJobCard(
+                                booking = job,
+                                onAccept = { },
+                                onReject = { },
+                                onUpdateStatus = { nextStatus ->
+                                    bookingViewModel.updateStatus(
+                                        bookingId = job.id,
+                                        newStatus = nextStatus,
+                                        providerId = provider.id
+                                    )
+                                }
+                            )
                         }
                     }
 
@@ -287,6 +438,151 @@ fun ProviderDashboardScreen(
                     }
                     
                     Spacer(modifier = Modifier.height(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProviderJobCard(
+    booking: Booking,
+    onAccept: (Double) -> Unit,
+    onReject: (String) -> Unit,
+    onUpdateStatus: (BookingStatus) -> Unit
+) {
+    var showAcceptDialog by remember { mutableStateOf(false) }
+    var showRejectDialog by remember { mutableStateOf(false) }
+    var priceText by remember { mutableStateOf((booking.quotedPrice ?: 299.0).toString()) }
+    var rejectReasonText by remember { mutableStateOf("") }
+
+    if (showAcceptDialog) {
+        AlertDialog(
+            onDismissRequest = { showAcceptDialog = false },
+            title = { Text("Accept Booking Request #${booking.id}") },
+            text = {
+                Column {
+                    Text("Service: ${booking.serviceName}")
+                    Text("Customer: ${booking.customerName} (${booking.customerPhone})")
+                    Text("Address: ${booking.serviceAddress}")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it },
+                        label = { Text("Confirmed Quoted Price (₹)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val p = priceText.toDoubleOrNull() ?: booking.quotedPrice ?: 299.0
+                    onAccept(p)
+                    showAcceptDialog = false
+                }) {
+                    Text("Confirm Accept")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAcceptDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRejectDialog) {
+        AlertDialog(
+            onDismissRequest = { showRejectDialog = false },
+            title = { Text("Reject Booking Request #${booking.id}") },
+            text = {
+                Column {
+                    Text("Please specify optional rejection reason for the customer:")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = rejectReasonText,
+                        onValueChange = { rejectReasonText = it },
+                        placeholder = { Text("e.g. Schedule fully booked at this time...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onReject(if (rejectReasonText.isBlank()) "Provider unavailable" else rejectReasonText)
+                        showRejectDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Confirm Reject")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRejectDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "Order #${booking.id}", fontWeight = FontWeight.Bold)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(text = booking.status.displayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(4.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(text = booking.serviceName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(text = "Customer: ${booking.customerName} (${booking.customerPhone})", style = MaterialTheme.typography.bodyMedium)
+            Text(text = "Address: ${booking.serviceAddress}", style = MaterialTheme.typography.bodyMedium)
+            Text(text = "Details: ${booking.description}", style = MaterialTheme.typography.bodySmall)
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (booking.status == BookingStatus.PENDING) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(onClick = { showRejectDialog = true }) {
+                        Text("Reject", color = MaterialTheme.colorScheme.error)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(onClick = { showAcceptDialog = true }) {
+                        Text("Accept Request")
+                    }
+                }
+            } else if (booking.status == BookingStatus.ACCEPTED) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { onUpdateStatus(BookingStatus.ON_THE_WAY) }) {
+                        Text("Mark On The Way")
+                    }
+                }
+            } else if (booking.status == BookingStatus.ON_THE_WAY) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { onUpdateStatus(BookingStatus.IN_PROGRESS) }) {
+                        Text("Start Job (In Progress)")
+                    }
+                }
+            } else if (booking.status == BookingStatus.IN_PROGRESS) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(
+                        onClick = { onUpdateStatus(BookingStatus.COMPLETED) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Mark Completed ✓")
+                    }
                 }
             }
         }

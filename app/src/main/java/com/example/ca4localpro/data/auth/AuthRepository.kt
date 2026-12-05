@@ -13,11 +13,15 @@ import kotlinx.coroutines.flow.map
 interface AuthRepository {
     val authState: StateFlow<AuthState>
     val currentUser: Flow<UserProfile?>
-    suspend fun login(email: String, password: String): Result<UserProfile>
-    suspend fun register(name: String, email: String, phone: String, confirmPassword: String, role: UserRole): Result<UserProfile>
+    suspend fun loginWithPhone(phone: String, password: String): Result<UserProfile>
+    suspend fun sendPhoneOtp(phone: String): Result<Unit>
+    suspend fun verifyPhoneOtp(phone: String, token: String): Result<Unit>
+    suspend fun registerWithPhone(name: String, phone: String, password: String, role: UserRole): Result<UserProfile>
     suspend fun checkSession(): AuthState
     suspend fun logout()
     fun switchRole()
+    suspend fun resetPasswordForPhone(phone: String): Result<Unit>
+    suspend fun updatePassword(newPassword: String): Result<Unit>
 }
 
 class DefaultAuthRepository(
@@ -33,7 +37,6 @@ class DefaultAuthRepository(
     }
 
     init {
-        // Initialize state based on local session
         val user = sessionManager.getSessionUser()
         if (user != null) {
             _authState.value = AuthState.Authenticated(user)
@@ -52,33 +55,40 @@ class DefaultAuthRepository(
         return state
     }
 
-    override suspend fun login(email: String, password: String): Result<UserProfile> {
+    override suspend fun loginWithPhone(phone: String, password: String): Result<UserProfile> {
         _authState.value = AuthState.Authenticating
 
-        val result = authDataSource.authenticate(email, password)
+        val result = authDataSource.authenticateWithPhone(phone, password)
         return result.onSuccess { user ->
             sessionManager.saveSession(user)
             _authState.value = AuthState.Authenticated(user)
         }.onFailure { exception ->
-            _authState.value = AuthState.AuthenticationError(exception.message ?: "Authentication failed")
+            _authState.value = AuthState.AuthenticationError(exception.message ?: "Phone authentication failed.")
         }
     }
 
-    override suspend fun register(
+    override suspend fun sendPhoneOtp(phone: String): Result<Unit> {
+        return authDataSource.sendPhoneOtp(phone)
+    }
+
+    override suspend fun verifyPhoneOtp(phone: String, token: String): Result<Unit> {
+        return authDataSource.verifyPhoneOtp(phone, token)
+    }
+
+    override suspend fun registerWithPhone(
         name: String,
-        email: String,
         phone: String,
-        confirmPassword: String,
+        password: String,
         role: UserRole
     ): Result<UserProfile> {
         _authState.value = AuthState.Authenticating
 
-        val result = authDataSource.register(name, email, phone, confirmPassword, role)
+        val result = authDataSource.registerWithPhone(name, phone, password, role)
         return result.onSuccess { user ->
             sessionManager.saveSession(user)
             _authState.value = AuthState.Authenticated(user)
         }.onFailure { exception ->
-            _authState.value = AuthState.AuthenticationError(exception.message ?: "Registration failed")
+            _authState.value = AuthState.AuthenticationError(exception.message ?: "Phone registration failed.")
         }
     }
 
@@ -97,5 +107,13 @@ class DefaultAuthRepository(
             sessionManager.saveSession(updated)
             _authState.value = AuthState.Authenticated(updated)
         }
+    }
+
+    override suspend fun resetPasswordForPhone(phone: String): Result<Unit> {
+        return authDataSource.resetPasswordForPhone(phone)
+    }
+
+    override suspend fun updatePassword(newPassword: String): Result<Unit> {
+        return authDataSource.updatePassword(newPassword)
     }
 }

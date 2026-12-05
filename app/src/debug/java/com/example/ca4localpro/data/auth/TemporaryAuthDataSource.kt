@@ -4,99 +4,105 @@ import com.example.ca4localpro.data.model.UserProfile
 import com.example.ca4localpro.data.model.UserRole
 import kotlinx.coroutines.delay
 
-/**
- * Temporary authentication is enabled for development only.
- * It must be replaced by real backend authentication before production release.
- */
 class TemporaryAuthDataSource : AuthDataSource {
 
-    private data class DevUser(
+    private data class MockUser(
         val id: String,
         val name: String,
-        val email: String,
         val phone: String,
-        val role: UserRole,
-        val isVerified: Boolean
+        val password: String,
+        val role: UserRole
     )
 
-    private val devCustomer = DevUser(
-        id = "dev_customer_001",
-        name = "Demo Customer",
-        email = "customer@localpro.dev",
-        phone = "+91 98765 43210",
-        role = UserRole.CUSTOMER,
-        isVerified = true
-    )
-
-    private val devProvider = DevUser(
-        id = "dev_provider_001",
-        name = "Demo Provider",
-        email = "provider@localpro.dev",
-        phone = "+91 98765 43211",
-        role = UserRole.PROVIDER,
-        isVerified = true
-    )
-
-    private val inMemoryUsers = mutableListOf(devCustomer, devProvider)
-
-    override suspend fun authenticate(email: String, password: String): Result<UserProfile> {
-        delay(600) // Simulate network delay
-
-        val cleanEmail = email.trim()
-        
-        // Match dev accounts with hardcoded passwords, or any other in-memory user with a generic password check
-        val matchedUser = inMemoryUsers.find { it.email == cleanEmail }
-        
-        if (matchedUser == null) {
-            return Result.failure(IllegalArgumentException("Invalid email or password"))
-        }
-        
-        val isValidPassword = when (matchedUser.email) {
-            devCustomer.email -> password == "Customer@123"
-            devProvider.email -> password == "Provider@123"
-            else -> password.isNotEmpty() // Accept any password for newly registered in-memory users for testing
-        }
-
-        if (!isValidPassword) {
-            return Result.failure(IllegalArgumentException("Invalid email or password"))
-        }
-
-        return Result.success(
-            UserProfile(
-                id = matchedUser.id,
-                name = matchedUser.name,
-                email = matchedUser.email,
-                phone = matchedUser.phone,
-                role = matchedUser.role,
-                primaryAddress = "Demo Address, Dev City"
-            )
+    private val mockUsers = mutableListOf(
+        MockUser(
+            id = "mock_cust_101",
+            name = "Demo Customer",
+            phone = "+919876543210",
+            password = "Customer@123",
+            role = UserRole.CUSTOMER
+        ),
+        MockUser(
+            id = "mock_pro_102",
+            name = "Demo Provider",
+            phone = "+919876543211",
+            password = "Provider@123",
+            role = UserRole.PROVIDER
         )
+    )
+
+    private fun formatPhone(phone: String): String {
+        val digits = phone.filter { it.isDigit() }
+        return when {
+            digits.length == 10 -> "+91$digits"
+            digits.length == 12 && digits.startsWith("91") -> "+$digits"
+            else -> "+91${phone.trim()}"
+        }
     }
 
-    override suspend fun register(name: String, email: String, phone: String, password: String, role: UserRole): Result<UserProfile> {
-        delay(600)
-        
-        val cleanEmail = email.trim()
-        if (inMemoryUsers.any { it.email == cleanEmail }) {
-            return Result.failure(IllegalArgumentException("User with this email already exists"))
+    override suspend fun authenticateWithPhone(phone: String, password: String): Result<UserProfile> {
+        delay(400)
+        val formattedPhone = formatPhone(phone)
+        val matched = mockUsers.find { it.phone == formattedPhone }
+
+        return if (matched != null && matched.password == password) {
+            Result.success(
+                UserProfile(
+                    id = matched.id,
+                    name = matched.name,
+                    email = "$formattedPhone@localpro.app",
+                    phone = matched.phone,
+                    role = matched.role,
+                    primaryAddress = "42 Park Street, Connaught Place, New Delhi"
+                )
+            )
+        } else if (matched != null) {
+            Result.failure(IllegalArgumentException("Incorrect password. Please try again."))
+        } else {
+            Result.failure(IllegalArgumentException("No account registered with $formattedPhone"))
         }
-        
-        val newUser = DevUser(
-            id = "dev_user_${System.currentTimeMillis()}",
+    }
+
+    override suspend fun sendPhoneOtp(phone: String): Result<Unit> {
+        delay(300)
+        return Result.success(Unit)
+    }
+
+    override suspend fun verifyPhoneOtp(phone: String, token: String): Result<Unit> {
+        delay(300)
+        return if (token.length == 6) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalArgumentException("Invalid OTP code. Please enter 6 digits."))
+        }
+    }
+
+    override suspend fun registerWithPhone(
+        name: String,
+        phone: String,
+        password: String,
+        role: UserRole
+    ): Result<UserProfile> {
+        delay(400)
+        val formattedPhone = formatPhone(phone)
+        if (mockUsers.any { it.phone == formattedPhone }) {
+            return Result.failure(IllegalArgumentException("An account with this phone number already exists."))
+        }
+
+        val newUser = MockUser(
+            id = "usr_${System.currentTimeMillis()}",
             name = name,
-            email = cleanEmail,
-            phone = phone,
-            role = role,
-            isVerified = true
+            phone = formattedPhone,
+            password = password,
+            role = role
         )
-        
-        inMemoryUsers.add(newUser)
-        
+        mockUsers.add(newUser)
+
         return Result.success(
             UserProfile(
                 id = newUser.id,
                 name = newUser.name,
-                email = newUser.email,
+                email = "$formattedPhone@localpro.app",
                 phone = newUser.phone,
                 role = newUser.role,
                 primaryAddress = ""
@@ -105,12 +111,20 @@ class TemporaryAuthDataSource : AuthDataSource {
     }
 
     override suspend fun checkSession(): Result<UserProfile?> {
-        // Not used directly if we handle session in Repository/Manager, 
-        // but returning null to signify backend doesn't have a session.
         return Result.success(null)
     }
 
     override suspend fun logout(): Result<Unit> {
+        delay(200)
+        return Result.success(Unit)
+    }
+
+    override suspend fun resetPasswordForPhone(phone: String): Result<Unit> {
+        delay(300)
+        return Result.success(Unit)
+    }
+
+    override suspend fun updatePassword(newPassword: String): Result<Unit> {
         delay(300)
         return Result.success(Unit)
     }

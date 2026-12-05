@@ -2,6 +2,13 @@ package com.example.ca4localpro.data.repository
 
 import com.example.ca4localpro.data.model.*
 
+enum class SortOption(val displayName: String) {
+    RATING_DESC("Highest Rated"),
+    PRICE_ASC("Price: Low to High"),
+    PRICE_DESC("Price: High to Low"),
+    DISTANCE_ASC("Nearest First")
+}
+
 interface ServiceRepository {
     suspend fun getCategories(): Result<List<ServiceCategory>>
     suspend fun getNearbyProviders(): Result<List<ServiceProvider>>
@@ -10,6 +17,15 @@ interface ServiceRepository {
     suspend fun getProvidersByCategory(categoryId: String): Result<List<ServiceProvider>>
     suspend fun getProviderById(id: String): Result<ServiceProvider?>
     suspend fun searchProviders(query: String): Result<List<ServiceProvider>>
+    
+    suspend fun searchProvidersFiltered(
+        query: String = "",
+        categoryId: String? = null,
+        minRating: Float? = null,
+        maxPrice: Double? = null,
+        availableOnly: Boolean = false,
+        sortOption: SortOption = SortOption.RATING_DESC
+    ): Result<List<ServiceProvider>>
 }
 
 class MockServiceRepository : ServiceRepository {
@@ -188,14 +204,53 @@ class MockServiceRepository : ServiceRepository {
     }
 
     override suspend fun searchProviders(query: String): Result<List<ServiceProvider>> {
-        if (query.isBlank()) return Result.success(providers)
-        val q = query.lowercase().trim()
-        return Result.success(providers.filter {
-            it.name.lowercase().contains(q) ||
-            it.categoryName.lowercase().contains(q) ||
-            it.bio.lowercase().contains(q) ||
-            it.servicesOffered.any { s -> s.title.lowercase().contains(q) }
-        })
+        return searchProvidersFiltered(query = query)
+    }
+
+    override suspend fun searchProvidersFiltered(
+        query: String,
+        categoryId: String?,
+        minRating: Float?,
+        maxPrice: Double?,
+        availableOnly: Boolean,
+        sortOption: SortOption
+    ): Result<List<ServiceProvider>> {
+        var filtered = providers
+
+        if (query.isNotBlank()) {
+            val q = query.lowercase().trim()
+            filtered = filtered.filter {
+                it.name.lowercase().contains(q) ||
+                it.categoryName.lowercase().contains(q) ||
+                it.bio.lowercase().contains(q) ||
+                it.servicesOffered.any { s -> s.title.lowercase().contains(q) }
+            }
+        }
+
+        if (!categoryId.isNullOrBlank()) {
+            filtered = filtered.filter { it.categoryId.equals(categoryId, ignoreCase = true) }
+        }
+
+        if (minRating != null) {
+            filtered = filtered.filter { it.rating >= minRating }
+        }
+
+        if (maxPrice != null) {
+            filtered = filtered.filter { it.startingPrice <= maxPrice }
+        }
+
+        if (availableOnly) {
+            filtered = filtered.filter { it.isEmergencyAvailable }
+        }
+
+        filtered = when (sortOption) {
+            SortOption.RATING_DESC -> filtered.sortedByDescending { it.rating }
+            SortOption.PRICE_ASC -> filtered.sortedBy { it.startingPrice }
+            SortOption.PRICE_DESC -> filtered.sortedByDescending { it.startingPrice }
+            SortOption.DISTANCE_ASC -> filtered.sortedBy { it.distanceKm }
+        }
+
+        return Result.success(filtered)
     }
 }
 

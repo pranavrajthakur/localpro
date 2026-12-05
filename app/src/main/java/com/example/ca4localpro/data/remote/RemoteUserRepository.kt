@@ -43,7 +43,7 @@ class RemoteUserRepository : UserRepository {
                 UserProfile(
                     id = updated.id,
                     name = updated.name,
-                    email = updated.email,
+                    email = updated.email ?: "",
                     phone = updated.phone ?: "",
                     role = UserRole.valueOf(updated.role.uppercase()),
                     primaryAddress = updated.primary_address ?: address,

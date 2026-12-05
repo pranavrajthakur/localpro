@@ -52,6 +52,9 @@ data class ServiceProvider(
     val bio: String,
     val locationAddress: String,
     val phone: String,
+    val latitude: Double = 28.6315,
+    val longitude: Double = 77.2167,
+    val serviceRadiusKm: Int = 10,
     val servicesOffered: List<ServiceItem> = emptyList(),
     val reviews: List<Review> = emptyList()
 )

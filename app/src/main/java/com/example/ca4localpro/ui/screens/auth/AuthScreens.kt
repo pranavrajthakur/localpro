@@ -27,11 +27,13 @@ fun LoginScreen(
     viewModel: AuthViewModel,
     onLoginSuccess: () -> Unit,
     onNavigateToRegister: () -> Unit,
+    onNavigateToForgotPassword: () -> Unit = {},
     onBrowseAsGuest: () -> Unit
 ) {
-    val email by viewModel.loginEmail.collectAsState()
+    val phone by viewModel.loginPhone.collectAsState()
     val password by viewModel.loginPassword.collectAsState()
     val authError by viewModel.authError.collectAsState()
+    val authMessage by viewModel.authMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
 
     var isPasswordVisible by remember { mutableStateOf(false) }
@@ -77,6 +79,23 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
+            if (!authMessage.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = authMessage ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
             if (!authError.isNullOrEmpty()) {
                 Surface(
                     modifier = Modifier
@@ -95,12 +114,12 @@ fun LoginScreen(
             }
 
             LocalProTextField(
-                value = email,
-                onValueChange = { viewModel.loginEmail.value = it },
-                label = "Email Address",
-                placeholder = "name@example.com",
-                leadingIcon = Icons.Default.Email,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                value = phone,
+                onValueChange = { viewModel.loginPhone.value = it },
+                label = "Phone Number (+91)",
+                placeholder = "98765 43210",
+                leadingIcon = Icons.Default.Phone,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -123,12 +142,27 @@ fun LoginScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
             )
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = "Forgot Password?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { onNavigateToForgotPassword() }
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
 
             LocalProButton(
                 text = "Sign In",
                 onClick = {
-                    viewModel.login(onSuccess = onLoginSuccess)
+                    viewModel.loginWithPhone(onSuccess = onLoginSuccess)
                 },
                 isLoading = isLoading
             )
@@ -174,11 +208,10 @@ fun LoginScreen(
 @Composable
 fun RegisterScreen(
     viewModel: AuthViewModel,
-    onRegisterSuccess: () -> Unit,
+    onNavigateToVerifyOtp: () -> Unit,
     onNavigateToLogin: () -> Unit
 ) {
     val name by viewModel.registerName.collectAsState()
-    val email by viewModel.registerEmail.collectAsState()
     val phone by viewModel.registerPhone.collectAsState()
     val password by viewModel.registerPassword.collectAsState()
     val confirmPassword by viewModel.registerConfirmPassword.collectAsState()
@@ -280,21 +313,10 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             LocalProTextField(
-                value = email,
-                onValueChange = { viewModel.registerEmail.value = it },
-                label = "Email Address",
-                placeholder = "name@example.com",
-                leadingIcon = Icons.Default.Email,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            LocalProTextField(
                 value = phone,
                 onValueChange = { viewModel.registerPhone.value = it },
-                label = "Phone Number",
-                placeholder = "+91 98765 43210",
+                label = "Phone Number (+91)",
+                placeholder = "98765 43210",
                 leadingIcon = Icons.Default.Phone,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
@@ -334,9 +356,9 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             LocalProButton(
-                text = "Create Account",
+                text = "Send OTP & Continue",
                 onClick = {
-                    viewModel.register(onSuccess = onRegisterSuccess)
+                    viewModel.sendRegistrationOtp(onNavigateToVerifyOtp = onNavigateToVerifyOtp)
                 },
                 isLoading = isLoading
             )
@@ -357,6 +379,519 @@ fun RegisterScreen(
                     modifier = Modifier.clickable { onNavigateToLogin() }
                 )
             }
+
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+fun VerifyOtpScreen(
+    viewModel: AuthViewModel,
+    onVerificationSuccess: () -> Unit,
+    onBackClick: () -> Unit
+) {
+    val phone by viewModel.registerPhone.collectAsState()
+    val otpToken by viewModel.otpToken.collectAsState()
+    val authError by viewModel.authError.collectAsState()
+    val authMessage by viewModel.authMessage.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Icon(
+                imageVector = Icons.Default.Sms,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(64.dp)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Verify Phone OTP",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Enter the 6-digit OTP code sent to +91 $phone",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (!authMessage.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = authMessage ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            if (!authError.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = authError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            LocalProTextField(
+                value = otpToken,
+                onValueChange = { viewModel.otpToken.value = it },
+                label = "6-Digit OTP Code",
+                placeholder = "123456",
+                leadingIcon = Icons.Default.Pin,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            LocalProButton(
+                text = "Verify & Complete Account",
+                onClick = {
+                    viewModel.verifyOtpAndCompleteRegistration(onSuccess = onVerificationSuccess)
+                },
+                isLoading = isLoading
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onBackClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "Change Phone Number",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+fun ForgotPasswordPhoneScreen(
+    viewModel: AuthViewModel,
+    onNavigateToVerifyOtp: () -> Unit,
+    onNavigateToLogin: () -> Unit
+) {
+    val phone by viewModel.forgotPasswordPhone.collectAsState()
+    val authError by viewModel.authError.collectAsState()
+    val authMessage by viewModel.authMessage.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Icon(
+                imageVector = Icons.Default.LockReset,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(64.dp)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Reset Password",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Enter your registered phone number to receive a password reset OTP",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (!authMessage.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = authMessage ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            if (!authError.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = authError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            LocalProTextField(
+                value = phone,
+                onValueChange = { viewModel.forgotPasswordPhone.value = it },
+                label = "Registered Phone Number (+91)",
+                placeholder = "98765 43210",
+                leadingIcon = Icons.Default.Phone,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            LocalProButton(
+                text = "Send Reset OTP",
+                onClick = {
+                    viewModel.sendPasswordResetOtp(onNavigateToVerifyOtp = onNavigateToVerifyOtp)
+                },
+                isLoading = isLoading
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onNavigateToLogin,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "Back to Sign In",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+fun VerifyResetOtpScreen(
+    viewModel: AuthViewModel,
+    onNavigateToResetPassword: () -> Unit,
+    onBackClick: () -> Unit
+) {
+    val phone by viewModel.forgotPasswordPhone.collectAsState()
+    val otpToken by viewModel.otpToken.collectAsState()
+    val authError by viewModel.authError.collectAsState()
+    val authMessage by viewModel.authMessage.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Icon(
+                imageVector = Icons.Default.Sms,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(64.dp)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Verify Reset OTP",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Enter the 6-digit OTP code sent to +91 $phone",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (!authMessage.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = authMessage ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            if (!authError.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = authError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            LocalProTextField(
+                value = otpToken,
+                onValueChange = { viewModel.otpToken.value = it },
+                label = "6-Digit OTP Code",
+                placeholder = "123456",
+                leadingIcon = Icons.Default.Pin,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            LocalProButton(
+                text = "Verify OTP & Continue",
+                onClick = {
+                    viewModel.verifyResetOtp(onNavigateToResetPassword = onNavigateToResetPassword)
+                },
+                isLoading = isLoading
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onBackClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "Back",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+fun ResetPasswordScreen(
+    viewModel: AuthViewModel,
+    onPasswordUpdated: () -> Unit
+) {
+    val newPassword by viewModel.resetNewPassword.collectAsState()
+    val confirmPassword by viewModel.resetConfirmPassword.collectAsState()
+    val authError by viewModel.authError.collectAsState()
+    val authMessage by viewModel.authMessage.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    var isPasswordVisible by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Icon(
+                imageVector = Icons.Default.Key,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(64.dp)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Set New Password",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Enter and confirm your new secure password below",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (!authMessage.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = authMessage ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            if (!authError.isNullOrEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = authError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            LocalProTextField(
+                value = newPassword,
+                onValueChange = { viewModel.resetNewPassword.value = it },
+                label = "New Password",
+                placeholder = "••••••••",
+                leadingIcon = Icons.Default.Lock,
+                visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+                        Icon(
+                            imageVector = if (isPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = "Toggle password visibility"
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            LocalProTextField(
+                value = confirmPassword,
+                onValueChange = { viewModel.resetConfirmPassword.value = it },
+                label = "Confirm New Password",
+                placeholder = "••••••••",
+                leadingIcon = Icons.Default.Lock,
+                visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            LocalProButton(
+                text = "Update Password",
+                onClick = {
+                    viewModel.updatePassword(onSuccess = onPasswordUpdated)
+                },
+                isLoading = isLoading
+            )
 
             Spacer(modifier = Modifier.height(32.dp))
         }

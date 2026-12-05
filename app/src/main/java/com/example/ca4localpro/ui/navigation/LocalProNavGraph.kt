@@ -1,39 +1,58 @@
 package com.example.ca4localpro.ui.navigation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
+import com.example.ca4localpro.data.local.NetworkMonitor
 import com.example.ca4localpro.ui.components.LocalProBottomBar
+import com.example.ca4localpro.ui.components.OfflineBanner
+import com.example.ca4localpro.ui.screens.auth.ForgotPasswordPhoneScreen
 import com.example.ca4localpro.ui.screens.auth.LoginScreen
 import com.example.ca4localpro.ui.screens.auth.RegisterScreen
+import com.example.ca4localpro.ui.screens.auth.ResetPasswordScreen
+import com.example.ca4localpro.ui.screens.auth.VerifyOtpScreen
+import com.example.ca4localpro.ui.screens.auth.VerifyResetOtpScreen
 import com.example.ca4localpro.ui.screens.bookings.BookingsScreen
 import com.example.ca4localpro.ui.screens.categories.CategoriesScreen
 import com.example.ca4localpro.ui.screens.home.HomeScreen
+import com.example.ca4localpro.ui.screens.map.MapScreen
+import com.example.ca4localpro.ui.screens.notifications.NotificationsScreen
 import com.example.ca4localpro.ui.screens.profile.ProfileScreen
+import com.example.ca4localpro.ui.screens.provider.ProviderDashboardScreen
 import com.example.ca4localpro.ui.screens.provider.ProviderDetailsScreen
 import com.example.ca4localpro.ui.screens.provider.ProviderListScreen
 import com.example.ca4localpro.ui.screens.splash.SplashScreen
-import com.example.ca4localpro.viewmodel.AuthViewModel
-import com.example.ca4localpro.viewmodel.HomeViewModel
-import com.example.ca4localpro.viewmodel.ProviderViewModel
+import com.example.ca4localpro.viewmodel.*
 
 @Composable
 fun LocalProNavGraph(
     navController: NavHostController = rememberNavController(),
     authViewModel: AuthViewModel = viewModel(),
     homeViewModel: HomeViewModel = viewModel(),
-    providerViewModel: ProviderViewModel = viewModel()
+    providerViewModel: ProviderViewModel = viewModel(),
+    bookingViewModel: BookingViewModel = viewModel()
 ) {
+    val context = LocalContext.current
+    val networkMonitor = remember { NetworkMonitor(context) }
+    val isOnline by networkMonitor.isOnline.collectAsState()
+
     NavHost(
         navController = navController,
-        startDestination = Screen.Splash.route
+        startDestination = Screen.Splash.route,
+        enterTransition = { fadeIn(animationSpec = tween(220)) },
+        exitTransition = { fadeOut(animationSpec = tween(220)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+        popExitTransition = { fadeOut(animationSpec = tween(220)) }
     ) {
         composable(Screen.Splash.route) {
             val authState by authViewModel.authState.collectAsState()
@@ -67,6 +86,9 @@ fun LocalProNavGraph(
                 onNavigateToRegister = {
                     navController.navigate(Screen.Register.route)
                 },
+                onNavigateToForgotPassword = {
+                    navController.navigate(Screen.ForgotPasswordPhone.route)
+                },
                 onBrowseAsGuest = {
                     navController.navigate(Screen.Main.createRoute("home")) {
                         popUpTo(Screen.Login.route) { inclusive = true }
@@ -78,15 +100,62 @@ fun LocalProNavGraph(
         composable(Screen.Register.route) {
             RegisterScreen(
                 viewModel = authViewModel,
-                onRegisterSuccess = {
-                    val user = authViewModel.currentUser.value
-                    val tab = if (user?.role == com.example.ca4localpro.data.model.UserRole.PROVIDER) "provider_home" else "home"
-                    navController.navigate(Screen.Main.createRoute(tab)) {
-                        popUpTo(Screen.Register.route) { inclusive = true }
-                    }
+                onNavigateToVerifyOtp = {
+                    navController.navigate(Screen.VerifyOtp.route)
                 },
                 onNavigateToLogin = {
                     navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.VerifyOtp.route) {
+            VerifyOtpScreen(
+                viewModel = authViewModel,
+                onVerificationSuccess = {
+                    val user = authViewModel.currentUser.value
+                    val tab = if (user?.role == com.example.ca4localpro.data.model.UserRole.PROVIDER) "provider_home" else "home"
+                    navController.navigate(Screen.Main.createRoute(tab)) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
+                    }
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.ForgotPasswordPhone.route) {
+            ForgotPasswordPhoneScreen(
+                viewModel = authViewModel,
+                onNavigateToVerifyOtp = {
+                    navController.navigate(Screen.VerifyResetOtp.route)
+                },
+                onNavigateToLogin = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.VerifyResetOtp.route) {
+            VerifyResetOtpScreen(
+                viewModel = authViewModel,
+                onNavigateToResetPassword = {
+                    navController.navigate(Screen.ResetPasswordPhone.route)
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.ResetPasswordPhone.route) {
+            ResetPasswordScreen(
+                viewModel = authViewModel,
+                onPasswordUpdated = {
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
+                    }
                 }
             )
         }
@@ -118,92 +187,105 @@ fun LocalProNavGraph(
                 }
             ) { innerPadding ->
                 val modifier = Modifier.padding(innerPadding)
-                when (currentTab) {
-                    "provider_home" -> {
-                        val providerDashboardViewModel: com.example.ca4localpro.viewmodel.ProviderDashboardViewModel = viewModel()
-                        val currentUser by authViewModel.currentUser.collectAsState()
-                        
-                        LaunchedEffect(currentUser?.id) {
-                            currentUser?.id?.let {
-                                providerDashboardViewModel.loadProviderProfile(it)
+
+                Column {
+                    OfflineBanner(isOnline = isOnline)
+                    when (currentTab) {
+                        "provider_home" -> {
+                            val providerDashboardViewModel: ProviderDashboardViewModel = viewModel()
+                            val currentUser by authViewModel.currentUser.collectAsState()
+                            
+                            LaunchedEffect(currentUser?.id) {
+                                currentUser?.id?.let {
+                                    providerDashboardViewModel.loadProviderProfile(it)
+                                }
                             }
+                            
+                            ProviderDashboardScreen(
+                                viewModel = providerDashboardViewModel,
+                                bookingViewModel = bookingViewModel,
+                                onLogout = {
+                                    authViewModel.logout(onSuccess = {
+                                        navController.navigate(Screen.Login.route) {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    })
+                                },
+                                modifier = modifier
+                            )
                         }
-                        
-                        com.example.ca4localpro.ui.screens.provider.ProviderDashboardScreen(
-                            viewModel = providerDashboardViewModel,
-                            onLogout = {
-                                authViewModel.logout(onSuccess = {
-                                    navController.navigate(Screen.Login.route) {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                })
+                        "home" -> HomeScreen(
+                            viewModel = homeViewModel,
+                            onCategoryClick = { categoryId ->
+                                navController.navigate(Screen.ProviderList.createRoute(category = categoryId))
+                            },
+                            onProviderClick = { providerId ->
+                                navController.navigate(Screen.ProviderDetails.createRoute(providerId = providerId))
+                            },
+                            onSeeAllCategoriesClick = {
+                                navController.navigate(Screen.Categories.route)
+                            },
+                            onSeeAllProvidersClick = {
+                                navController.navigate(Screen.ProviderList.createRoute())
+                            },
+                            onEmergencyClick = {
+                                navController.navigate(Screen.ProviderList.createRoute(query = "emergency"))
+                            },
+                            onMyBookingsClick = {
+                                currentTab = "bookings"
+                            },
+                            onProfileClick = {
+                                currentTab = "profile"
+                            },
+                            onMapClick = {
+                                navController.navigate(Screen.MapView.route)
+                            },
+                            onNotificationClick = {
+                                navController.navigate(Screen.Notifications.route)
                             },
                             modifier = modifier
                         )
-                    }
-                    "home" -> HomeScreen(
-                        viewModel = homeViewModel,
-                        onCategoryClick = { categoryId ->
-                            navController.navigate(Screen.ProviderList.createRoute(category = categoryId))
-                        },
-                        onProviderClick = { providerId ->
-                            navController.navigate(Screen.ProviderDetails.createRoute(providerId = providerId))
-                        },
-                        onSeeAllCategoriesClick = {
-                            navController.navigate(Screen.Categories.route)
-                        },
-                        onSeeAllProvidersClick = {
-                            navController.navigate(Screen.ProviderList.createRoute())
-                        },
-                        onEmergencyClick = {
-                            navController.navigate(Screen.ProviderList.createRoute(query = "emergency"))
-                        },
-                        onMyBookingsClick = {
-                            currentTab = "bookings"
-                        },
-                        onProfileClick = {
-                            currentTab = "profile"
-                        },
-                        modifier = modifier
-                    )
-                    "explore" -> CategoriesScreen(
-                        viewModel = homeViewModel,
-                        onCategoryClick = { categoryId ->
-                            navController.navigate(Screen.ProviderList.createRoute(category = categoryId))
-                        },
-                        onBackClick = {
-                            currentTab = defaultHomeTab
-                        },
-                        modifier = modifier
-                    )
-                    "bookings" -> BookingsScreen(
-                        onProviderClick = { providerId ->
-                            navController.navigate(Screen.ProviderDetails.createRoute(providerId = providerId))
-                        },
-                        onBackClick = {
-                            currentTab = defaultHomeTab
-                        },
-                        modifier = modifier
-                    )
-                    "profile" -> {
-                        val profileViewModel: com.example.ca4localpro.viewmodel.ProfileViewModel = viewModel()
-                        val currentUser by authViewModel.currentUser.collectAsState()
-                        
-                        LaunchedEffect(currentUser) {
-                            profileViewModel.loadProfile(currentUser)
-                        }
-                        
-                        ProfileScreen(
-                            viewModel = profileViewModel,
-                            onLogout = {
-                                authViewModel.logout(onSuccess = {
-                                    navController.navigate(Screen.Login.route) {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                })
+                        "explore" -> CategoriesScreen(
+                            viewModel = homeViewModel,
+                            onCategoryClick = { categoryId ->
+                                navController.navigate(Screen.ProviderList.createRoute(category = categoryId))
+                            },
+                            onBackClick = {
+                                currentTab = defaultHomeTab
                             },
                             modifier = modifier
                         )
+                        "bookings" -> BookingsScreen(
+                            bookingViewModel = bookingViewModel,
+                            authViewModel = authViewModel,
+                            onProviderClick = { providerId ->
+                                navController.navigate(Screen.ProviderDetails.createRoute(providerId = providerId))
+                            },
+                            onBackClick = {
+                                currentTab = defaultHomeTab
+                            },
+                            modifier = modifier
+                        )
+                        "profile" -> {
+                            val profileViewModel: ProfileViewModel = viewModel()
+                            val currentUser by authViewModel.currentUser.collectAsState()
+                            
+                            LaunchedEffect(currentUser) {
+                                profileViewModel.loadProfile(currentUser)
+                            }
+                            
+                            ProfileScreen(
+                                viewModel = profileViewModel,
+                                onLogout = {
+                                    authViewModel.logout(onSuccess = {
+                                        navController.navigate(Screen.Login.route) {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    })
+                                },
+                                modifier = modifier
+                            )
+                        }
                     }
                 }
             }
@@ -214,6 +296,32 @@ fun LocalProNavGraph(
                 viewModel = homeViewModel,
                 onCategoryClick = { categoryId ->
                     navController.navigate(Screen.ProviderList.createRoute(category = categoryId))
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.MapView.route) {
+            MapScreen(
+                homeViewModel = homeViewModel,
+                onProviderClick = { providerId ->
+                    navController.navigate(Screen.ProviderDetails.createRoute(providerId = providerId))
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.Notifications.route) {
+            val notificationViewModel: NotificationViewModel = viewModel()
+            NotificationsScreen(
+                viewModel = notificationViewModel,
+                authViewModel = authViewModel,
+                onNavigateRoute = { route ->
+                    navController.navigate(route)
                 },
                 onBackClick = {
                     navController.popBackStack()
@@ -251,7 +359,9 @@ fun LocalProNavGraph(
             val providerId = backStackEntry.arguments?.getString("providerId") ?: ""
 
             ProviderDetailsScreen(
-                viewModel = providerViewModel,
+                providerViewModel = providerViewModel,
+                bookingViewModel = bookingViewModel,
+                authViewModel = authViewModel,
                 providerId = providerId,
                 onBackClick = {
                     navController.popBackStack()

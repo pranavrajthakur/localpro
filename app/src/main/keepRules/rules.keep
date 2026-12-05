@@ -1,12 +1,16 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# LocalPro R8 / ProGuard Keep Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Keep LocalPro Data Models, DTOs and Entities
+-keep class com.example.ca4localpro.data.** { *; }
+
+# Keep Supabase SDK
+-keep class io.github.jan.supabase.** { *; }
+
+# Keep Razorpay Checkout SDK
+-keep class com.razorpay.** { *; }
+
+# Keep Room Database & DAOs
+-keep class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
